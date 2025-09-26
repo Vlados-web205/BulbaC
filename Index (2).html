@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Бульба-кликер</title>
+<style>
+body {
+  margin: 0;
+  font-family: "Arial", sans-serif;
+  background: #1b3d2f;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  max-width: 480px;
+  margin: auto;
+}
+
+#top {
+  background: #145a32;
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 20px;
+  border-bottom: 3px solid #0f3d23;
+}
+
+#energyBar {
+  height: 14px;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+  width: 120px;
+  margin-left: 8px;
+}
+#energyFill {
+  height: 100%;
+  background: #27ae60;
+  width: 100%;
+}
+
+#playArea {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(#145a32, #1b3d2f);
+}
+
+#potato {
+  font-size: 140px;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+#potato:active { transform: scale(0.9); }
+
+#panel {
+  background: #0f3d23;
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  font-size: 16px;
+}
+
+#bottom {
+  display: flex;
+  justify-content: space-around;
+  background: #145a32;
+  padding: 10px;
+  border-top: 3px solid #0f3d23;
+}
+.tab { cursor: pointer; font-size: 26px; }
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 8px 0;
+  padding: 10px;
+  background: #fff;
+  color: #1b3d2f;
+  border-radius: 12px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+}
+.btn {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: #27ae60;
+  color: #fff;
+  cursor: pointer;
+}
+.btn:active { transform: scale(0.95); }
+
+.float {
+  position: absolute;
+  pointer-events: none;
+  animation: floatUp 1s ease-out forwards;
+  font-weight: bold;
+  font-size: 18px;
+  color: #fff;
+}
+@keyframes floatUp {
+  0% {opacity:1;transform:translateY(0)}
+  100% {opacity:0;transform:translateY(-50px)}
+}
+
+.reward-text {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%,-50%);
+  font-size: 28px;
+  font-weight: 800;
+  color: #f9e79f;
+  animation: rewardFade 1.5s forwards;
+}
+@keyframes rewardFade {
+  0%{opacity:0;transform:translate(-50%,-50%) scale(0.5)}
+  40%{opacity:1;transform:translate(-50%,-50%) scale(1.2)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1)}
+}
+
+.fermer {
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 90px;
+  cursor: pointer;
+  animation: shake 0.5s infinite;
+}
+@keyframes shake {
+  0%{transform:translateX(-50%) rotate(0)}
+  25%{transform:translateX(-50%) rotate(5deg)}
+  50%{transform:translateX(-50%) rotate(0)}
+  75%{transform:translateX(-50%) rotate(-5deg)}
+  100%{transform:translateX(-50%) rotate(0)}
+}
+
+.log-entry {
+  margin: 4px 0;
+  padding: 6px;
+  background: #fff;
+  color: #1b3d2f;
+  border-radius: 8px;
+  font-size: 14px;
+}
+</style>
+</head>
+<body>
+<div id="top">
+ <div>🥔 <span id="potatoCount">0</span></div>
+ <div style="display:flex;align-items:center">⚡<div id="energyBar"><div id="energyFill"></div></div></div>
+ <div>💰 <span id="coinCount">0</span></div>
+</div>
+<div id="playArea">
+ <div id="potato">🥔</div>
+</div>
+<div id="panel"></div>
+<div id="bottom">
+ <div class="tab" onclick="switchTab('upgrades')">🛠</div>
+ <div class="tab" onclick="switchTab('shop')">🛒</div>
+ <div class="tab" onclick="switchTab('gifts')">📦</div>
+ <div class="tab" onclick="switchTab('rating')">🏆</div>
+ <div class="tab" onclick="switchTab('log')">📖</div>
+</div>
+
+<!-- Звуки -->
+<audio id="sound-alert" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg"></audio>
+<audio id="sound-hit" src="https://actions.google.com/sounds/v1/cartoon/cartoon_boing.ogg"></audio>
+
+<script>
+// --- Игровое состояние ---
+let S={
+  potatoes:0,coins:0,energy:1000,maxEnergy:1000,
+  upgrades:{shovel:0,grandma:0,tractor:0},
+  upgradeCosts:{shovel:{base:5,mult:1.5},grandma:{base:10,mult:1.6},tractor:{base:30,mult:1.8}},
+  energyUpgrades:{small:{level:0,baseCost:10,multiplier:1.5,amount:100},medium:{level:0,baseCost:30,multiplier:1.7,amount:300},big:{level:0,baseCost:100,multiplier:2,amount:1000}},
+  farmers:[{name:"Иван",score:0},{name:"Пётр",score:0},{name:"Саша",score:0},{name:"Коля",score:0},{name:"Степан",score:0}],
+  log:[]
+};
+
+const upgradeNames = {
+  shovel: "Лопата",
+  grandma: "Бабушка",
+  tractor: "Трактор"
+};
+
+const playArea=document.getElementById("playArea"),potato=document.getElementById("potato");
+
+function logEvent(txt){S.log.unshift({t:Date.now(),msg:txt});if(S.log.length>20)S.log.pop();}
+function formatCost(cost){return cost.toFixed(0)+"💰";}
+
+// --- Клик по картошке ---
+potato.onclick=()=>{
+  if(S.energy<=0)return;
+  let gain=1+S.upgrades.shovel;
+  S.potatoes+=gain;
+  S.energy--;
+  let f=document.createElement("div");
+  f.className="float";f.innerText="Бульба +"+gain;
+  f.style.left=(50+Math.random()*20-10)+"%";
+  f.style.top="50%";
+  playArea.appendChild(f);
+  setTimeout(()=>f.remove(),1000);
+  render();
+};
+
+// --- Апгрейд ---
+function buyUpgrade(name){
+  let u=S.upgrades[name];
+  let cost=S.upgradeCosts[name].base*Math.pow(S.upgradeCosts[name].mult,u);
+  if(S.coins>=cost){
+    S.coins-=cost;
+    S.upgrades[name]++;
+    logEvent("Куплен апгрейд: "+upgradeNames[name]+" (уровень "+S.upgrades[name]+")");
+    render();
+  }
+}
+
+// --- Апгрейд энергии ---
+function buyEnergyUpgrade(type){
+  let e=S.energyUpgrades[type];
+  let cost=e.baseCost*Math.pow(e.multiplier,e.level);
+  if(S.coins>=cost){
+    S.coins-=cost;
+    S.maxEnergy+=e.amount;
+    e.level++;
+    logEvent("Увеличена энергия ("+type+") → макс. "+S.maxEnergy);
+    render();
+  }
+}
+
+// --- Подарки ---
+function openPack(){
+  if(S.coins<1)return;
+  S.coins--;
+  let gain=Math.floor(Math.random()*50+10);
+  S.potatoes+=gain;
+  let t=document.createElement("div");
+  t.className="reward-text";t.innerText="+"+gain+" 🥔!";
+  playArea.appendChild(t);
+  setTimeout(()=>t.remove(),1500);
+  logEvent("Открыт пак → "+gain+" 🥔");
+  render();
+}
+
+// --- Фермеры-конкуренты ---
+function spawnFarmer(){
+  let farmer=S.farmers[Math.floor(Math.random()*S.farmers.length)];
+  let div=document.createElement("div");
+  div.className="fermer";div.innerText="👨‍🌾";
+  playArea.appendChild(div);
+  document.getElementById("sound-alert").play();
+  logEvent("Фермер "+farmer.name+" появился!");
+  div.onclick=()=>{playArea.removeChild(div);document.getElementById("sound-hit").play();logEvent("Фермер "+farmer.name+" прогнан!");};
+  setTimeout(()=>{
+    if(playArea.contains(div)){
+      playArea.removeChild(div);
+      let stolen=Math.min(S.potatoes,Math.floor(Math.random()*20+5));
+      S.potatoes-=stolen;
+      farmer.score+=stolen;
+      logEvent("Фермер "+farmer.name+" украл "+stolen+" 🥔!");
+      render();
+    }
+  },4000);
+}
+setInterval(()=>{if(Math.random()<0.05)spawnFarmer();},5000);
+
+// --- Автоурожай ---
+setInterval(()=>{
+  S.potatoes+=S.upgrades.grandma;
+  S.potatoes+=S.upgrades.tractor*5;
+  render();
+},1000);
+
+// --- Рост конкурентов ---
+setInterval(()=>{S.farmers.forEach(f=>f.score+=Math.floor(Math.random()*5));},1000);
+
+// --- Энергия восстанавливается ---
+setInterval(()=>{if(S.energy<S.maxEnergy)S.energy+=1;render();},1000);
+
+// --- Tabs ---
+function switchTab(tab){
+  let p=document.getElementById("panel");p.innerHTML="";
+  if(tab==="upgrades"){
+    p.innerHTML+="<h3>🛠 Апгрейды (за коины)</h3>";
+    for(let k in S.upgrades){
+      let lvl=S.upgrades[k];
+      let cost=S.upgradeCosts[k].base*Math.pow(S.upgradeCosts[k].mult,lvl);
+      p.innerHTML+=`<div class='row'>${upgradeNames[k]} (уровень ${lvl}) <button class='btn' onclick="buyUpgrade('${k}')">Купить за ${formatCost(cost)}</button></div>`;
+    }
+    p.innerHTML+="<h3>⚡ Энергия</h3>";
+    for(let k in S.energyUpgrades){
+      let e=S.energyUpgrades[k];
+      let cost=e.baseCost*Math.pow(e.multiplier,e.level);
+      p.innerHTML+=`<div class='row'>+${e.amount} энергии (lvl ${e.level}) <button class='btn' onclick="buyEnergyUpgrade('${k}')">За ${formatCost(cost)}</button></div>`;
+    }
+  }
+  if(tab==="shop"){
+    p.innerHTML+="<h3>🛒 Магазин</h3>";
+    p.innerHTML+=`<div class='row'>🎁 Пак картошки <button class='btn' onclick="openPack()">Купить за 1💰</button></div>`;
+  }
+  if(tab==="gifts"){ p.innerHTML+="<h3>📦 Подарки</h3><div class='row'>Ежедневный подарок 🎁</div><div class='row'>Часовой подарок ⏰</div><div class='row'>Рандомный подарок 🎲</div>"; }
+  if(tab==="rating"){ p.innerHTML+="<h3>🏆 Рейтинг фермеров</h3>";S.farmers.sort((a,b)=>b.score-a.score).forEach(f=>{p.innerHTML+=`<div class='row'>${f.name}: ${f.score} 🥔</div>`;}); }
+  if(tab==="log"){ p.innerHTML+="<h3>📖 Журнал</h3>";S.log.forEach(l=>{p.innerHTML+=`<div class='log-entry'>${l.msg}</div>`;}); }
+}
+
+// --- Рендер ---
+function render(){
+  document.getElementById("potatoCount").innerText=S.potatoes;
+  document.getElementById("coinCount").innerText=S.coins;
+  let fill=(S.energy/S.maxEnergy)*100;
+  document.getElementById("energyFill").style.width=fill+"%";
+}
+
+// --- Сохранение прогресса ---
+function saveGame(){ localStorage.setItem("bulbaGame", JSON.stringify(S)); }
+function loadGame(){
+  let data=localStorage.getItem("bulbaGame");
+  if(data){ try{ S=JSON.parse(data);}catch(e){console.error("Ошибка загрузки:",e);} }
+  render();
+}
+setInterval(saveGame,5000);
+window.onload=()=>{loadGame();switchTab('upgrades');};
+</script>
+</body>
+</html>
